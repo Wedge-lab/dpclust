@@ -35,7 +35,8 @@ DensityEstimator <- function(clustered.thetas, thetas, density.smooth = 0.1, den
 }
 
 Gibbs.subclone.density.est.1d <- function(GS.data, pngFile, samplename, density.smooth=0.1, post.burn.in.start=3000, post.burn.in.stop=10000, density.from=0, x.max=2, y.max=5, mutationCopyNumber=NULL, no.chrs.bearing.mut=NULL) {
-  
+  print(paste("density.smooth=",density.smooth,sep=""))
+  png(filename=pngFile,,width=1500,height=1000, type="cairo")
   # GS.data is the list output from the above function
   # density.smooth is the smoothing factor used in R's density() function
   # post.burn.in.start is the number of iterations to drop from the Gibbs sampler output to allow the estimates to equilibrate on the posterior
@@ -84,32 +85,37 @@ Gibbs.subclone.density.est.1d <- function(GS.data, pngFile, samplename, density.
   yy = apply(post.ints, MARGIN=1, FUN=quantile, probs=0.5)
   density = cbind(xx, yy)
   
-  # print(head(polygon.data))
+  print(head(polygon.data))
   
-  plot1D(density,
-         polygon.data,
-         pngFile=pngFile,
-         density.from=0,
-         y.max=y.max,
-         x.max=x.max,
-         mutationCopyNumber=mutationCopyNumber.original,
+  plot1D(density, 
+         polygon.data, 
+         pngFile=pngFile, 
+         density.from=0, 
+         y.max=y.max, 
+         x.max=x.max, 
+         mutationCopyNumber=mutationCopyNumber.original, 
          no.chrs.bearing.mut=no.chrs.bearing.mut,
          samplename=samplename)
   
+  
+  print(paste("highest density is at ",xx[which.max(yy)],sep=""))
   write.table(density,gsub(".png","density.txt",pngFile),sep="\t",col.names=c(gsub(" ",".",xlabel),"median.density"),row.names=F,quote=F)
   write.table(polygon.data,gsub(".png","polygonData.txt",pngFile),sep="\t",row.names=F,quote=F)
   
   return(list(density=data.frame(fraction.of.tumour.cells=xx, median.density=yy), polygon.data=polygon.data))
 }
 
+# Alter the if statement MLove 7/6/26
 Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth = 0.1, post.burn.in.start = 3000, post.burn.in.stop = 10000, samplenames = c("sample 1","sample 2"), indices = NA) {
+  print("Gibbs.subclone.density.est.DCW running")
+  print(paste("density.smooth=",density.smooth,sep=""))
   
   V.h.cols <- GS.data$V.h
   if("pi.h" %in% names(GS.data)){
-    if(all(is.na(indices))) {
-      pi.h.cols <- GS.data$pi.h
+    if(all(is.na(indices))){
+        pi.h.cols <- GS.data$pi.h
     }else{
-      pi.h.cols <- GS.data$pi.h[,,indices]
+        pi.h.cols <- GS.data$pi.h[,,indices]
     }
   }else{
     pi.h.cols <- GS.data$theta$mu
@@ -120,14 +126,19 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
   wts[,2] <- V.h.cols[,2] * (1-V.h.cols[,1])
   for (i in 3:dim(wts)[2]) {wts[,i] <- apply(1-V.h.cols[,1:(i-1)], MARGIN=1, FUN=prod) * V.h.cols[,i]}
   
+  #print(paste("wts=",wts[1000,],sep=""))
   #2-D kernel smoother
   #library(ks)
   
   gridsize=c(64L,64L)
+  
   num.timepoints = NCOL(burden)
   if(num.timepoints==2){
-    range=list(c(floor(min(burden[,1])*10)-1,ceiling(max(burden[,1])*10)+1)/10,c(floor(min(burden[,2])*10)-1,ceiling(max(burden[,2])*10)+1)/10)
-    
+    #DCW na.rm and conversion from Inf / nan to na added 080417
+    burden[is.infinite(burden)] = NA
+    burden[is.nan(burden)] = NA
+    range=list(c(floor(min(burden[,1],na.rm=T)*10)-1,ceiling(max(burden[,1],na.rm=T)*10)+1)/10,c(floor(min(burden[,2],na.rm=T)*10)-1,ceiling(max(burden[,2],na.rm=T)*10)+1)/10)
+    print(range)
     #gridsize[1]=round(100*(range[[1]][2]-range[[1]][1]))+1
     #gridsize[2]=round(100*(range[[2]][2]-range[[2]][1]))+1
     if(range[[1]][2]-range[[1]][1]>20){
@@ -148,6 +159,7 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
     }else{
       gridsize[2]=round(200*(range[[2]][2]-range[[2]][1]))+1
     }
+    print(paste("gridsize=",gridsize,sep=""))
     
     #if added 150512
     sampledIters = post.burn.in.start : post.burn.in.stop
@@ -164,26 +176,30 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
   }else{
     post.ints <- array(NA, c(512, post.burn.in.stop - post.burn.in.start + 1))
     xx=array(NA,c(1,512))
-    range=c(floor(min(burden)*10)-1,ceiling(max(burden[,1])*10)+1)/10
+    #DCW na.rm and conversion from Inf / nan to na added 080417
+    burden[is.infinite(burden)] = NA
+    burden[is.nan(burden)] = NA
+    range=c(floor(min(burden,na.rm=T)*10)-1,ceiling(max(burden,na.rm=T)*10)+1)/10
   }
   
   #no.density.points=1000
   no.density.points=10000
   no.clusters=ncol(V.h.cols)
-  
+  #for (i in post.burn.in.start : post.burn.in.stop) {
   for(i in 1:length(sampledIters)){
-    if (i %% 100 ==0) { print(paste(i, "/", length(sampledIters))) }
-    
-    density.data = lapply(1:no.clusters, function(j) {
-      t(array(pi.h.cols[sampledIters[i]-1,j,], c(num.timepoints,round(no.density.points*wts[sampledIters[i],j]))))
-    })
-    density.data = do.call(rbind, density.data)
-    
+    density.data=array(NA,c(0,num.timepoints))
+    for(j in 1:no.clusters){
+      #density.data=rbind(density.data,t(array(pi.h.cols[i,j,],c(num.timepoints,round(no.density.points*wts[i,j])))))
+      
+      #density.data=rbind(density.data,t(array(pi.h.cols[sampledIters[i],j,],c(num.timepoints,round(no.density.points*wts[sampledIters[i],j])))))
+      #180512 use pi.h from previous generation
+      density.data=rbind(density.data,t(array(pi.h.cols[sampledIters[i]-1,j,],c(num.timepoints,round(no.density.points*wts[sampledIters[i],j])))))
+    }
     if(i==1){
       write.csv(density.data,gsub(".png",paste("_densityData",i,".csv",sep=""),pngFile))
     }
     if(num.timepoints==2){
-      d=KernSmooth::bkde2D(density.data,bandwidth=density.smooth,gridsize=gridsize,range.x=range)
+      d=bkde2D(density.data,bandwidth=density.smooth,gridsize=gridsize,range.x=range)
       #if(i==post.burn.in.start){
       if(i==1){	
         xvals=d$x1
@@ -193,7 +209,7 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
       post.ints[,,i]=d$fhat	
       
     }else{
-      d=KernSmooth::bkde(density.data,bandwidth=density.smooth,gridsize=512L,range.x=range)
+      d=bkde(density.data,bandwidth=density.smooth,gridsize=512L,range.x=range)
       #post.ints[,i - post.burn.in.start + 1]=d$y
       post.ints[,i]=d$y
     }
@@ -203,30 +219,32 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
   }else{
     median.density=apply(post.ints, MARGIN=1, FUN=median)
   }
-  
-  # Create the plots both with and without mutations 
-  plotnD(xvals=xvals, 
+ 
+  #HACK! The DCW version of the function should be used anyway, but it's not
+  #plotnD(xvals=xvals, 
+  plotnD(xvals=xvals,
          yvals=yvals, 
          zvals=median.density, 
          subclonal.fraction_x=burden[,1], 
          subclonal.fraction_y=burden[,2], 
-         pngFile=gsub(".png","_withoutMutations.png", pngFile), 
+         pngFile=pngFile, 
          samplename_x=samplenames[1], 
          samplename_y=samplenames[2], 
          max.plotted.value=NA)
   
-  plotnD(xvals=xvals, 
-         yvals=yvals, 
-         zvals=median.density, 
-         subclonal.fraction_x=burden[,1], 
-         subclonal.fraction_y=burden[,2], 
-         pngFile=gsub(".png","_withMutations.png", pngFile), 
-         samplename_x=samplenames[1], 
-         samplename_y=samplenames[2], 
+    #plot with mutations
+    plotnD(xvals=xvals,
+           yvals=yvals, 
+           zvals=median.density, 
+           subclonal.fraction_x=burden[,1], 
+           subclonal.fraction_y=burden[,2], 
+           pngFile=gsub(".png","_withMutations.png",pngFile), 
+           samplename_x=samplenames[1], 
+           samplename_y=samplenames[2], 
          max.plotted.value=NA,
          plot_mutations=T)
-  
-  # Save the data of the plot to replot lateron for figure fine tuning
+         
+  # Save the data of the plot to replot later on for figure fine tuning
   write.csv(xvals,gsub(".png","_xvals.csv",pngFile))
   write.csv(yvals,gsub(".png","_yvals.csv",pngFile))	
   write.csv(median.density,gsub(".png","_zvals.csv",pngFile))
@@ -234,13 +252,14 @@ Gibbs.subclone.density.est <- function(burden, GS.data, pngFile, density.smooth 
   return(list(fraction.of.tumour.cells=burden, median.density=median.density, xvals=xvals, yvals=yvals))
 }
 
-
 Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1, post.burn.in.start = 200, post.burn.in.stop = 1000, max.burden=NA, resolution=NA) {
+  print("Gibbs.subclone.density.est.nd.DCW running")
   #
   # Use this when assigning mutations to clusters by using multiDimensional clustering. 
   # It returns density values across the grid and a confidence interval that are used
   # by the multi D clustering for determining where a mutation should be assigned.
   #
+  print(paste("density.smooth=",density.smooth,sep=""))
   
   V.h.cols <- GS.data$V.h
   if("pi.h" %in% names(GS.data)){
@@ -250,20 +269,32 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   }
   C = dim(pi.h.cols)[2]
   
-  print("Estimating density for all MCMC iterations...")
   wts <- matrix(NA, nrow=dim(V.h.cols)[1], ncol=dim(V.h.cols)[2])
   wts[,1] <- V.h.cols[,1]
   wts[,2] <- V.h.cols[,2] * (1-V.h.cols[,1])
   for (i in 3:dim(wts)[2]) {wts[,i] <- apply(1-V.h.cols[,1:(i-1)], MARGIN=1, FUN=prod) * V.h.cols[,i]}
   
+  #print(paste("wts=",wts[1000,],sep=""))
+  #n-D kernel smoother
+  library(ks)
+  #library(KernSmooth)
+  
+  #DCW conversion from Inf / nan to na added 100417
+  burden[is.infinite(burden)] = NA
+  burden[is.nan(burden)] = NA
+    
   num.timepoints = NCOL(burden)
+  print(paste("num.timepoints=",num.timepoints,sep=""))
   gridsize=rep(64,num.timepoints)
   range = array(NA,c(num.timepoints,2))
   for(n in 1:num.timepoints){
-    range[n,] = c(floor(min(burden[,1])*10)-2,ceiling(max(burden[,1])*10)+2)/10
+    #DCW 080417 na.rm added
+    range[n,] = c(floor(min(burden[,n],na.rm=T)*10)-2,ceiling(max(burden[,n],na.rm=T)*10)+2)/10
     #don't calculate density for outliers (should only be applied when burden is subclonal fraction)
-    if(!is.na(max.burden) && range[n,2] > max.burden){
-      range[n,2] = max.burden
+    if(!is.na(max.burden)){
+    	if(range[n,2] > max.burden){
+      		range[n,2] = max.burden
+      	}
     }
     #avoid trying to create arrays that are too large and disallowed (and will be very slow)
     if(is.na(resolution)){
@@ -317,6 +348,7 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   no.eval.points = prod(gridsize)
   
   if(num.timepoints>=4){
+    print("creating evaluation.points")
     evaluation.points = array(NA,c(no.eval.points,num.timepoints))
     evaluation.points[,1] = rep(seq(range[1,1],range[1,2],(range[1,2]-range[1,1])/(gridsize[1]-1)),times = prod(gridsize[2:num.timepoints]))                
     for(i in 2:num.timepoints){
@@ -333,23 +365,27 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   }
   
   for(i in 1:length(sampledIters)){
-    if (i %% 100 == 0) { print(paste(i, "/", length(sampledIters), sep=" ")) }
+    print(sampledIters[i])
     if(num.timepoints>=4){
       #use weights
-      d=ks::kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,eval.points = evaluation.points,w=C*wts[sampledIters[i],])                   
+      d=kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,eval.points = evaluation.points,w=C*wts[sampledIters[i],])                   
     }else{
       #use weights
-      d=ks::kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,gridsize=gridsize,xmin=range[,1],xmax=range[,2],w=C*wts[sampledIters[i],])
+      d=kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,gridsize=gridsize,xmin=range[,1],xmax=range[,2],w=C*wts[sampledIters[i],])
     }
     if(i==1){       
       eval.points = d$eval.points
     }
     post.ints[((i-1)*no.eval.points+1):(i*no.eval.points)]=d$estimate
   }
+  #save(post.ints,file="DEBUG_post.ints.RData")
   
-  print("Estimating density confidence intervals...")
+  
+  print("calculating median and 95% CI")
   median.density = array(NA,gridsize)
   lower.CI = array(NA,gridsize)
+  
+  print("arrays created")
   
   #median.density=apply(post.ints, MARGIN=1:num.timepoints, FUN=median)
   ##lower.CI=apply(post.ints, MARGIN=1:num.timepoints, FUN=quantile, probs = 0.025)
@@ -362,31 +398,24 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   #median.vector = vector(mode="numeric",length=prod(gridsize))
   #lower.CI.vector = vector(mode="numeric",length=prod(gridsize))
   no.samples = length(sampledIters)
-  
-  # Determine how often to print a status update
-  num_iters = prod(gridsize)
-  if (num_iters < 5000) {
-    print_status_iters = 100
-  } else if (num_iters < 50000) {
-    print_status_iters = 1000
-  } else if (num_iters < 500000) {
-    print_status_iters = 10000
-  } else {
-    print_status_iters = 100000
-  }
-  
-  for(i in 1:num_iters){
-    if(i %% print_status_iters==0){ print(paste(i,"/", num_iters, sep=" ")) }
+  for(i in 1:prod(gridsize)){
     indices = (i-1) %% gridsize[1] + 1
     for(j in 2:num.timepoints){
       new.index = (i-1) %/% prod(gridsize[1:(j-1)]) + 1
       new.index = (new.index - 1) %% gridsize[j] + 1
       indices = c(indices,new.index)
     }
+    #print(indices)
+    #print(dim(post.ints))
+    #print(cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),sampledIters))
     
     median.density[array(indices,c(1,num.timepoints))] = median(post.ints[cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),1:no.samples)])
     lower.CI[array(indices,c(1,num.timepoints))] = quantile(post.ints[cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),1:no.samples)],probs=0.05)
+    if(i %% 1000 ==0){
+      print(paste(i," of ",prod(gridsize),sep=""))
+    }
   }
+  print("finished calculating median and 95% CI")
   
-  return(list(range=range, gridsize=gridsize, median.density=median.density, lower.CI=lower.CI))    
+  return(list(range=range,gridsize=gridsize,median.density=median.density, lower.CI=lower.CI))    
 }

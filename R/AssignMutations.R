@@ -649,26 +649,30 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
   max.cols = 8
   cols = rainbow(min(max.cols,no.optima))
   plot.data = mutation.copy.number/copyNumberAdjustment
-  plot.data[is.na(plot.data)]=0
+  # ML 11_12_26: zero copies give Inf/NaN (no position in that sample); leave those mutations out of
+  # each panel instead of setting them to 0, which also gave an infinite xlim
   for(i in 1:(no.subsamples-1)){
     for(j in (i+1):no.subsamples){
-      plot(plot.data[,i],plot.data[,j],type = "n",xlab = paste(samplename,subsamples[i]," subclonal fraction",sep=""), ylab = paste(samplename,subsamples[j]," subclonal fraction",sep=""),xlim = c(0,max(plot.data[,i])*1.25))
+      ok = is.finite(plot.data[,i]) & is.finite(plot.data[,j])
+      if(!any(ok)){ next }
+      x = plot.data[ok,i]
+      y = plot.data[ok,j]
+      cl = most.likely.cluster[ok]
+      plot(x,y,type = "n",xlab = paste(samplename,subsamples[i]," subclonal fraction",sep=""), ylab = paste(samplename,subsamples[j]," subclonal fraction",sep=""),xlim = c(0,max(x)*1.25),
+           sub = if(any(!ok)) paste(sum(!ok),"mutations with no position in one of these samples not shown") else "", cex.sub = 0.6)
       for(n in 1:no.optima){
         pch=20 + floor((n-1)/max.cols)
         #pch is not implmeneted above 25
         if(pch>25){
           pch=pch-20
         }
-        points(plot.data[,i][most.likely.cluster==n],plot.data[,j][most.likely.cluster==n],col=cols[(n-1) %% max.cols + 1],pch=pch)
+        points(x[cl==n],y[cl==n],col=cols[(n-1) %% max.cols + 1],pch=pch)
       }
-      #legend(max(plot.data[,i]),max(plot.data[,j]),legend = unique.nodes[n],col=cols[(n-1) %% max.cols + 1],pch=20 + floor((n-1)/max.cols))
-      #legend(max(plot.data[,i])*1.05,max(plot.data[,j]),legend = 1:no.optima,col=cols[(0:(no.optima-1)) %% max.cols + 1],pch=20 + floor((0:(no.optima-1))/max.cols),cex=1)
       pch=20 + floor((0:(no.optima-1))/max.cols)
       pch[pch>25] = pch[pch>25]-20
-      legend(max(plot.data[,i])*1.05,max(plot.data[,j]),legend = 1:no.optima,col=cols[(0:(no.optima-1)) %% max.cols + 1],pch=pch,cex=1)
-      
+      legend(max(x)*1.05,max(y),legend = 1:no.optima,col=cols[(0:(no.optima-1)) %% max.cols + 1],pch=pch,cex=1)
     }
-  }       
+  }
   dev.off()
 
   return(list(best.node.assignments=most.likely.cluster, best.assignment.likelihoods=assignment.likelihood, all.assignment.likelihoods=mutation.preferences, cluster.locations=cluster.locations))

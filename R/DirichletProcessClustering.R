@@ -772,7 +772,7 @@ flatten_3d_to_2d = function(data, col_names) {
 #' @param mutationTypes Vector with mutation types, used for plotting
 #' @param max.considered.clusters Maximum number of clusters to consider
 #' @author sd11
-DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyNumberAdjustment, mutation.copy.number, cellularity, output_folder, no.iters, no.iters.burn.in, subsamplesrun, samplename, conc_param, cluster_conc, mut.assignment.type, most.similar.mut, mutationTypes, max.considered.clusters) {
+DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyNumberAdjustment, mutation.copy.number, cellularity, output_folder, no.iters, no.iters.burn.in, subsamplesrun, samplename, conc_param, cluster_conc, mut.assignment.type, most.similar.mut, mutationTypes, max.considered.clusters, stop_after_gibbs = FALSE) {
     if(!file.exists(output_folder)){
     dir.create(output_folder)
   }
@@ -788,6 +788,14 @@ DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyN
   
   save(file=file.path(output_folder, paste(samplename, "_gsdata.RData", sep="")), GS.data)
   
+    # put in a stop for no crash on large multi DPClust MLove 07/06/26
+  if (stop_after_gibbs) {
+      cat("stop_after_gibbs=TRUE, skipping density estimation and mutation assignment\n")
+  
+      return(list(
+          GS.data = GS.data
+      ))
+  }
   # nD dataset, plot sample versus sample
   if (ncol(mutCount) > 1) {
     ########################
