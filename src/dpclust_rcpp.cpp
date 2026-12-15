@@ -512,10 +512,10 @@ NumericMatrix assign_mutations_nd_cpp(IntegerMatrix S_i, NumericVector pi_h_flat
                         if (lead_to_i) votes[i]++; else votes[j]++;
                     }
                 }
-                // Winner-takes-all vote tally
-                int best_opt = 0; double max_v = -1;
-                for (int o = 0; o < no_optima; ++o) { if (votes[o] > max_v) { max_v = votes[o]; best_opt = o; } }
-                mutation_preferences(k, best_opt) += 1.0;
+                // Ties split equally between the optima with the most votes, as in David's R loop (ML 14_12_26)
+                double max_v = -1; int n_max = 0;
+                for (int o = 0; o < no_optima; ++o) { if (votes[o] > max_v) { max_v = votes[o]; n_max = 1; } else if (votes[o] == max_v) { n_max++; } }
+                for (int o = 0; o < no_optima; ++o) { if (votes[o] == max_v) mutation_preferences(k, o) += 1.0 / n_max; }
             }
         }
     }
@@ -542,9 +542,10 @@ NumericMatrix assign_mutations_nd_cpp(IntegerMatrix S_i, NumericVector pi_h_flat
                     if (lead_to_i) votes[i]++; else votes[j]++;
                 }
             }
-            int best_opt = 0; double max_v = -1;
-            for (int o = 0; o < no_optima; ++o) { if (votes[o] > max_v) { max_v = votes[o]; best_opt = o; } }
-            mutation_preferences(k, best_opt) += 1.0;
+            // Ties split equally between the optima with the most votes, as in David's R loop (ML 14_12_26)
+            double max_v = -1; int n_max = 0;
+            for (int o = 0; o < no_optima; ++o) { if (votes[o] > max_v) { max_v = votes[o]; n_max = 1; } else if (votes[o] == max_v) { n_max++; } }
+            for (int o = 0; o < no_optima; ++o) { if (votes[o] == max_v) mutation_preferences(k, o) += 1.0 / n_max; }
         }
     }
 #endif

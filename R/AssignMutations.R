@@ -515,34 +515,16 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
     }
     
     S.i = data.matrix(GS.data$S.i)
-    for(s in sampledIters){
-      temp.preferences = array(0,c(no.muts,no.optima))
-      for(c in unique(S.i[s,])){
-        for(i in 1:(no.optima-1)){
-          for(j in (i+1):no.optima){
-            distance.from.plane = sum(GS.data$pi.h[s,c,] * plane.vector[i,j,1:no.subsamples]) / vector.length[i,j]
-            if(distance.from.plane<=boundary[i,j]){
-              if(vector.direction[i,j])
-              {
-                temp.preferences[S.i[s,]==c,i] = temp.preferences[S.i[s,]==c,i] + 1
-              }else{
-                temp.preferences[S.i[s,]==c,j] = temp.preferences[S.i[s,]==c,j] + 1
-              }
-            }else{
-              if(vector.direction[i,j])
-              {
-                temp.preferences[S.i[s,]==c,j] = temp.preferences[S.i[s,]==c,j] + 1
-              }else{
-                temp.preferences[S.i[s,]==c,i] = temp.preferences[S.i[s,]==c,i] + 1
-              }
-            }
-          }
-        }                       
-      }
-      iter.preferences = t(sapply(1:no.muts,function(p,i){as.integer(p[i,]==max(p[i,])) / sum(p[i,]==max(p[i,]))},p=temp.preferences))
-      mutation.preferences = mutation.preferences + iter.preferences
-    }
-    mutation.preferences = mutation.preferences / length(sampledIters)
+    # ML 14_12_26: the assignment loop runs in C++ (assign_mutations_nd_cpp, from Matthew Peterkort's speed-up version of DPClust).
+    # Same calculation as the R loop it replaces: for each sampled iteration, each cluster's position (pi.h[s,c,]) is
+    # placed relative to the boundary between every pair of optima, its mutations (S.i[s,]==c) get a vote for the
+    # winning optimum, ties are split equally, and the votes are averaged over the sampled iterations.
+    # No random numbers are used. All iterations are stored, so positions and memberships use the same iteration.
+    S.i.int = S.i
+    storage.mode(S.i.int) = "integer"
+    mutation.preferences = assign_mutations_nd_cpp(S.i.int, GS.data$pi.h, as.integer(dim(GS.data$pi.h)),
+                                                   boundary, plane.vector, vector.length, vector.direction,
+                                                   as.integer(sampledIters), as.integer(sampledIters), -1L)
     most.likely.cluster = sapply(1:no.muts,function(m,i){which.max(m[i,])},m=mutation.preferences)
     assignment.likelihood = sapply(1:no.muts,function(m,c,i){ m[i,c[i]] },m=mutation.preferences, c=most.likely.cluster)
     
