@@ -38,6 +38,9 @@ Principles:
 | 9 | 1b212e4 | `_DP_and_cluster_info` tables written with `data.table::fwrite` (single-sample, as in M. Peterkort's version; multi-sample likewise, ML) | M. Peterkort / ML | same values (at most a 1e-15 difference for numbers with long decimal expansions; see note) | none |
 | 10 | d4651e0 | This change log (`SPEEDUP_CHANGES.md`) added: credits, tests and results | ML | – | none (documentation) |
 | 11 | 45f8fb3 | **Medians and lower confidence intervals of the multi-sample density for all grid points at once** (`Gibbs.subclone.density.est.nd`): the order statistics are picked for every grid point with `matrixStats::rowOrderStats`, then combined exactly as `median` and `quantile` (type 7) do, instead of one grid point at a time. Adds `matrixStats` to Imports | ML | summary-only rerun on the same sampler output: all seven output files **identical** | none |
+| 12 | 893cfb2 | **Per-iteration density estimates in parallel** (`Gibbs.subclone.density.est.nd`): the same `kde()` call for each sampled iteration, run with `parallel::mclapply` on `OMP_NUM_THREADS` cores (1 if not set, as before), in batches of 10 per core, stored in the same order | ML | summary-only rerun on the same sampler output: all seven output files **identical**; complete run identical to the run with changes 1–10 | none |
+
+Later updates to this change log are committed separately and are not numbered.
 
 Note on `fwrite`: it writes numbers with full precision, while `write.table` rounds to 15 significant digits. Files can
 therefore differ in the last digit for numbers with long decimal expansions; DPClust's assignment probabilities
@@ -58,31 +61,32 @@ The C++ sampler uses one Mersenne Twister random number generator per thread, ea
 `set.seed()` controls the run. **Runs are reproducible for a given seed and number of threads** (`OMP_NUM_THREADS`);
 a different number of threads gives a different, equally valid chain. Record both with every run.
 
+Confirmed end to end: two complete runs (14 and 15 Dec 2026) with the same inputs, seed and number of threads gave
+identical cluster info and assignments.
+
 ## Results
 
 Test case: P2, samples A, B, D (LP2000352, LP2000353, LP2000356); 62,930 mutations; preparation with the carrier
 rule and partial loss by LOH; 1,250 iterations, 250 burn-in, seed 123.
-
-### Summary step only (same sampler output), 14 Dec 2026
-
-| | Time | Peak memory |
-|---|---|---|
-| David's R assignment loop | 40 min 37 s | 8.2 GB |
-| C++ assignment (change 5) | 13 min 13 s | 9.8 GB |
-
-Cluster table, assignments and assignment probabilities identical. With Matthew Peterkort's original tie handling,
-1,127 mutations (1.8%) differed in assignment probability (by up to 0.052) and 7 changed cluster.
 
 ### Whole clustering step: `zero-copy` against this branch, 14-15 Dec 2026
 
 | | Clustering time | CPUs | Average CPU use | Peak memory |
 |---|---|---|---|---|
 | `zero-copy` | **11 h 8 min 28 s** | 1 | 99% | 11.1 GB |
-| `zero-copy-speedup` | **13 min 43 s** | 8 | 134% | 9.3 GB |
+| `zero-copy-speedup`, changes 1–10 (`speedup_full`) | **13 min 43 s** | 8 | 134% | 9.3 GB |
+| `zero-copy-speedup`, changes 1–12 (`speedup_v2`) | **3 min 33 s** | 8 | 443% | under 24 GB (see note) |
 
-About **49 times faster**. (The `zero-copy` run drew the pairwise density plots; the speed-up run skipped them.)
+With changes 1–12, about **190 times faster** than `zero-copy`. (The `zero-copy` run drew the pairwise density plots;
+the speed-up runs skipped them.) The run with changes 1–12 gave cluster info and assignments **identical** to the run
+with changes 1–10 (same inputs, seed 123, 8 threads).
 
-Agreement (different samplers, so different chains; clusters matched by shared mutations):
+Note on memory: with 8 parallel workers, Nextflow's `peak_rss` (84 GB) and Slurm's `MaxRSS` (78–79 GB) count memory
+shared between the workers several times over. The summary-only rerun completed within a 24 GB limit
+(job 26506096, `--mem=24G`), with identical outputs; the real peak is below 24 GB.
+
+Agreement between `zero-copy` and the speed-up (different samplers, so different chains; clusters matched by shared
+mutations):
 
 | Check | Result |
 |---|---|
@@ -96,25 +100,29 @@ Differences were confined to a boundary between two neighbouring clusters (about
 cluster 2, whose position in sample B was 0.30 against 0.20) and one very small cluster (29 against 71 mutations),
 as expected between two independent chains.
 
-### Where the remaining time went (profile of the summary step before change 11, 15 Dec 2026)
-
-Of 801 s: multi-sample density (`Gibbs.subclone.density.est.nd`) 729 s (91%), of which about 528 s are the
-1,000 per-iteration kernel density estimates (`ks::kde`, one after another) and about 190 s the median and
-confidence interval at each grid point (one grid point at a time); C++ assignment 26 s.
-
-### Summary step after change 11 (same sampler output), 15 Dec 2026
+### Summary step, step by step (same sampler output), 14-15 Dec 2026
 
 | | Summary time | Peak memory |
 |---|---|---|
+| David's R (`zero-copy`) | 40 min 37 s | 8.2 GB |
 | after change 5 (C++ assignment) | 13 min 13 s | 9.8 GB |
-| after change 10 (medians all at once) | 10 min 40 s | 8.2 GB |
+| after change 11 (medians all at once) | 10 min 40 s | 8.2 GB |
+| after change 12 (densities in parallel, 8 cores) | 2 min 55 s | under 24 GB (see note above) |
 
-All seven output files identical (confidence intervals, cluster info, assignments, optima).
+All output files identical at every step (confidence intervals, cluster info, assignments, optima). With Matthew
+Peterkort's original tie handling in change 5, 1,127 mutations (1.8%) differed in assignment probability (by up to
+0.052) and 7 changed cluster.
+
+### Where the time went before changes 11 and 12 (profile of the summary step, 15 Dec 2026)
+
+Of 801 s: multi-sample density (`Gibbs.subclone.density.est.nd`) 729 s (91%), of which about 528 s were the
+1,000 per-iteration kernel density estimates (`ks::kde`, one after another; now in parallel, change 12) and about
+190 s the median and confidence interval at each grid point (one grid point at a time; now all at once, change 11);
+C++ assignment 26 s.
 
 ## Planned
 
-- the per-iteration density estimates in parallel (each computed exactly as now)
-- stored-iteration thinning and memory planning (M. Peterkort)
+- stored-iteration thinning and memory planning (M. Peterkort), if larger cases need it
 - single-sample route: C++ assignment and the option to place excluded mutations back (M. Peterkort), tested on
   seven samples against `NF_fix_1`, `zero-copy` and Matthew Peterkort's original version
 
@@ -123,4 +131,5 @@ All seven output files identical (confidence intervals, cluster info, assignment
 ```r
 remotes::install_github("Wedge-lab/dpclust", ref = "zero-copy-speedup", lib = "<library folder>")
 ```
-Needs a C++ compiler with OpenMP, and the R packages Rcpp, data.table and matrixStats. Set `OMP_NUM_THREADS` to the number of CPUs available to the job. 
+Needs a C++ compiler with OpenMP, and the R packages Rcpp, data.table and matrixStats. Set `OMP_NUM_THREADS` to the
+number of CPUs available to the job.
