@@ -786,7 +786,7 @@ DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyN
                                     cluster_conc=cluster_conc,
                                     C=max.considered.clusters)
   
-  save(file=file.path(output_folder, paste(samplename, "_gsdata.RData", sep="")), GS.data)
+  .parallel_save("GS.data", file.path(output_folder, paste(samplename, "_gsdata.RData", sep="")))   # ML 14_12_26: parallel compression
   
     # put in a stop for no crash on large multi DPClust MLove 07/06/26
   if (stop_after_gibbs) {
