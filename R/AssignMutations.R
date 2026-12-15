@@ -47,17 +47,13 @@ oneDimensionalClustering <- function(samplename, subclonal.fraction, GS.data, de
       sampledIters=floor(post.burn.in.start + (1:1000) * (no.iters - no.iters.burn.in)/1000)  
     }
     
+    # ML 15_12_26: the assignment loop runs in C++ (assign_mutations_1d_cpp, from Matthew Peterkort's speed-up version
+    # of DPClust). Same calculation as the R loop it replaces: for each sampled iteration, each mutation gets one vote
+    # for the optimum its cluster's position (pi.h[s,c]) falls into, and the votes are averaged over the sampled
+    # iterations. With one sample each mutation has a single vote per iteration, so there are no ties to split.
     S.i = data.matrix(S.i)
-    for(s in sampledIters){
-      temp.preferences = array(0,c(no.muts,no.optima))
-      for(c in unique(S.i[s,])){
-        bestOptimum = sum(pi.h[s,c]>boundary)+1
-        temp.preferences[S.i[s,]==c,bestOptimum] = temp.preferences[S.i[s,]==c,bestOptimum] + 1		
-      }
-      iter.preferences = t(apply(temp.preferences, 1, function(p) { as.integer(p==max(p)) / sum(p==max(p)) }))
-      mutation.preferences = mutation.preferences + iter.preferences
-    }
-    mutation.preferences = mutation.preferences / length(sampledIters)
+    storage.mode(S.i) = "integer"
+    mutation.preferences = assign_mutations_1d_cpp(S.i, pi.h, boundary, as.integer(sampledIters), as.integer(sampledIters), -1L)
     
     # Drop clusters with all probs for mutations zero
     not.is.empty = !apply(mutation.preferences, 2, function(x) { all(x==0) })
