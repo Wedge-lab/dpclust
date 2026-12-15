@@ -398,23 +398,30 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   #median.vector = vector(mode="numeric",length=prod(gridsize))
   #lower.CI.vector = vector(mode="numeric",length=prod(gridsize))
   no.samples = length(sampledIters)
-  for(i in 1:prod(gridsize)){
-    indices = (i-1) %% gridsize[1] + 1
-    for(j in 2:num.timepoints){
-      new.index = (i-1) %/% prod(gridsize[1:(j-1)]) + 1
-      new.index = (new.index - 1) %% gridsize[j] + 1
-      indices = c(indices,new.index)
-    }
-    #print(indices)
-    #print(dim(post.ints))
-    #print(cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),sampledIters))
-    
-    median.density[array(indices,c(1,num.timepoints))] = median(post.ints[cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),1:no.samples)])
-    lower.CI[array(indices,c(1,num.timepoints))] = quantile(post.ints[cbind(array(rep(indices,each=no.samples),c(no.samples,num.timepoints)),1:no.samples)],probs=0.05)
-    if(i %% 1000 ==0){
-      print(paste(i," of ",prod(gridsize),sep=""))
-    }
+  # ML 15_12_26: medians and lower CIs for all grid points at once, instead of one grid point at a time.
+  # Same values as the per-point loop (median() and quantile(probs=0.05), type 7): the order statistics are picked
+  # for every grid point with matrixStats::rowOrderStats, then combined exactly as stats::median and
+  # stats::quantile do. post.ints holds one block per iteration, each block in grid order.
+  dim(post.ints) = c(no.eval.points, no.samples)
+  half = (no.samples + 1L) %/% 2L
+  if (no.samples %% 2L == 1L) {
+    med = matrixStats::rowOrderStats(post.ints, which=half)
+  } else {
+    med.lo = matrixStats::rowOrderStats(post.ints, which=half)
+    med.hi = matrixStats::rowOrderStats(post.ints, which=half+1L)
+    med = vapply(seq_along(med.lo), function(k) mean(c(med.lo[k], med.hi[k])), numeric(1))
   }
+  median.density = array(med, gridsize)
+  index = 1 + max(no.samples - 1, 0) * 0.05
+  lo = floor(index); hi = ceiling(index)
+  q = matrixStats::rowOrderStats(post.ints, which=lo)
+  if (hi > lo) {
+    q.hi = matrixStats::rowOrderStats(post.ints, which=hi)
+    k = which(q.hi != q)
+    h = index - lo
+    q[k] = (1 - h) * q[k] + h * q.hi[k]
+  }
+  lower.CI = array(q, gridsize)
   print("finished calculating median and 95% CI")
   
   return(list(range=range,gridsize=gridsize,median.density=median.density, lower.CI=lower.CI))    

@@ -16,7 +16,7 @@ Depends:
   lattice,
   ggplot2,
   gridExtra
-Imports: Rcpp, data.table
+Imports: Rcpp, data.table, matrixStats
 LinkingTo: Rcpp
 LazyLoad: yes
 RoxygenNote: 6.1.1
