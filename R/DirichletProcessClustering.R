@@ -547,7 +547,7 @@ writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfi
                                      no.iters.burn.in=no.iters.burn.in,
                                      no.samples=no.samples.cluster.order)
     probs = flatten_3d_to_2d(probs$classification, c("timepoint", clustering$cluster.locations[,1]))
-    write.table(probs, file=paste(outfiles.prefix, "_clusterOrderProbabilities.txt", sep=""), quote=F, row.names=F, sep="\t")
+    data.table::fwrite(probs, file=paste(outfiles.prefix, "_clusterOrderProbabilities.txt", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
   }
   
   ########################################################################
@@ -577,10 +577,10 @@ writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfi
     
     all_assignment_likelihoods = data.frame(dataset$chromosome[,1], dataset$position[,1]-1, dataset$position[,1], all_assignment_likelihoods, clustering$best.node.assignments)
     colnames(all_assignment_likelihoods) = c("chr", "start", "end", paste("prob.cluster", cluster_colnames, sep="."), "most.likely.cluster")
-    write.table(all_assignment_likelihoods[dataset$mutationType=="SNV",], file=paste(outfiles.prefix, "_mutationClusterLikelihoods.bed", sep=""), quote=F, row.names=F, sep="\t")
+    data.table::fwrite(all_assignment_likelihoods[dataset$mutationType=="SNV",], file=paste(outfiles.prefix, "_mutationClusterLikelihoods.bed", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
     
     if (any(dataset$mutationType=="CNA")) {
-      write.table(all_assignment_likelihoods[dataset$mutationType=="CNA",], file=paste(outfiles.prefix, "_mutationClusterLikelihoodsPseudoSNV.bed", sep=""), quote=F, row.names=F, sep="\t")
+      data.table::fwrite(all_assignment_likelihoods[dataset$mutationType=="CNA",], file=paste(outfiles.prefix, "_mutationClusterLikelihoodsPseudoSNV.bed", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
     }
   }
   
@@ -612,21 +612,21 @@ writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfi
   # Save the consensus mutation assignments
   ########################################################################
   colnames(output) = c("chr", "start", "end", "cluster", "likelihood")
-  write.table(output[dataset$mutationType=="SNV",], file=paste(outfiles.prefix, "_bestConsensusAssignments.bed", sep=""), quote=F, row.names=F, sep="\t")
+  data.table::fwrite(output[dataset$mutationType=="SNV",], file=paste(outfiles.prefix, "_bestConsensusAssignments.bed", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
   
   ########################################################################
   # Save the CNA assignments separately
   ########################################################################
   if (any(dataset$mutationType=="CNA")) {
-    write.table(output[dataset$mutationType=="CNA",], file=paste(outfiles.prefix, "_bestConsensusAssignmentsPseudoSNV.bed", sep=""), quote=F, row.names=F, sep="\t")
+    data.table::fwrite(output[dataset$mutationType=="CNA",], file=paste(outfiles.prefix, "_bestConsensusAssignmentsPseudoSNV.bed", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
     # Assign the CNAs to clusters using their pseudoSNV representations
     cndata = assign_cnas_to_clusters(dataset$cndata, output)
-    write.table(cndata, file=paste(outfiles.prefix, "_bestCNAassignments.txt", sep=""), quote=F, row.names=F, sep="\t")
+    data.table::fwrite(cndata, file=paste(outfiles.prefix, "_bestCNAassignments.txt", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
     
     # if (!is.null(clustering$all.assignment.likelihoods) & !is.na(clustering$all.assignment.likelihoods)) {
     if ("all.assignment.likelihoods" %in% names(clustering)) {
       cna_assignment_likelihoods = get_cnas_cluster_probs(dataset$cndata, all_assignment_likelihoods[dataset$mutationType=="CNA",], colnames(all_assignment_likelihoods))
-      write.table(cna_assignment_likelihoods, file=paste(outfiles.prefix, "_cnaClusterLikelihoods.bed", sep=""), quote=F, row.names=F, sep="\t")
+      data.table::fwrite(cna_assignment_likelihoods, file=paste(outfiles.prefix, "_cnaClusterLikelihoods.bed", sep=""), quote=F, row.names=F, sep="\t", na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
     }
     
     # Create a new assignment table figure with the correct information
