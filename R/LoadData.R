@@ -26,7 +26,7 @@ load.data <- function(list_of_data_files, cellularity, Chromosome, position, WT.
   
   if (!is.vcf) {
     for(s in 1:length(list_of_data_files)) {
-      data[[s]] = read.table(list_of_data_files[s], header=T, stringsAsFactors=F, sep="\t")
+      data[[s]] = as.data.frame(data.table::fread(list_of_data_files[s], header=TRUE, stringsAsFactors=FALSE, sep="\t"))   # ML 14_12_26: fread (M. Peterkort), identical result, faster
     }
   } else {
     print("VCF files are no longer supported")
