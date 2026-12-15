@@ -69,7 +69,7 @@ oneDimensionalClustering <- function(samplename, subclonal.fraction, GS.data, de
     most.likely.cluster = max.col(mutation.preferences)
     out = cbind(mutation.preferences, most.likely.cluster)
     colnames(out)[(ncol(out)-no.optima):ncol(out)] = c(paste("prob.cluster", 1:ncol(mutation.preferences),sep=""),"most.likely.cluster")
-    write.table(out, paste(samplename,"_DP_and_cluster_info.txt",sep=""), sep="\t", row.names=F, quote=F)
+    data.table::fwrite(as.data.frame(out), paste(samplename,"_DP_and_cluster_info.txt",sep=""), sep="\t", row.names=F, quote=F, na="NA")   # ML 14_12_26: fwrite (M. Peterkort)
 
     # Assemble a table with mutation assignments to each cluster
     cluster_assignment_counts = sapply(1:ncol(mutation.preferences), function(x, m) { sum(m==x) }, m=most.likely.cluster) #table(most.likely.cluster)
@@ -591,7 +591,7 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
                 sep="\t",
                 quote=F)
     
-    write.table(out,paste(new_output_folder,"/",samplename,"_DP_and_cluster_info_",density.smooth,".txt",sep=""),sep="\t",row.names=F,quote=F)
+    data.table::fwrite(as.data.frame(out),paste(new_output_folder,"/",samplename,"_DP_and_cluster_info_",density.smooth,".txt",sep=""),sep="\t",row.names=F,quote=F,na="NA")   # ML 14_12_26: fwrite
     write.table(CIs,paste(new_output_folder,"/",samplename,"_confInts_",density.smooth,".txt",sep=""),col.names = paste(rep(paste(samplename,subsamples,sep=""),each=2),rep(c(".lower.CI",".upper.CI"),no.subsamples),sep=""),row.names=F,sep="\t",quote=F)
   }else{
     most.likely.cluster = rep(1,no.muts)
