@@ -35,7 +35,9 @@ Principles:
 | 6 | ffd973a | Matthew Peterkort credited: contributor in `DESCRIPTION`, header of the C++ file, R comments | ML | – | none |
 | 7 | 484e0ec | Input files read with `data.table::fread` in `load.data` | M. Peterkort | the three P2 A/B/D input files: identical tables (values, types, names) | none |
 | 8 | 192acae | The seven large output tables written with `data.table::fwrite` in `writeStandardFinalOutput` | M. Peterkort | real assignment table (62,930 rows, with NA and text columns): byte-identical file | none |
-| 9 | ______ | `_DP_and_cluster_info` tables written with `data.table::fwrite` (single-sample, as in M. Peterkort's version; multi-sample likewise, ML) | M. Peterkort / ML | same values (at most a 1e-15 difference for numbers with long decimal expansions; see note) | none |
+| 9 | 1b212e4 | `_DP_and_cluster_info` tables written with `data.table::fwrite` (single-sample, as in M. Peterkort's version; multi-sample likewise, ML) | M. Peterkort / ML | same values (at most a 1e-15 difference for numbers with long decimal expansions; see note) | none |
+| 10 | d4651e0 | This change log (`SPEEDUP_CHANGES.md`) added: credits, tests and results | ML | – | none (documentation) |
+| 11 | 45f8fb3 | **Medians and lower confidence intervals of the multi-sample density for all grid points at once** (`Gibbs.subclone.density.est.nd`): the order statistics are picked for every grid point with `matrixStats::rowOrderStats`, then combined exactly as `median` and `quantile` (type 7) do, instead of one grid point at a time. Adds `matrixStats` to Imports | ML | summary-only rerun on the same sampler output: all seven output files **identical** | none |
 
 Note on `fwrite`: it writes numbers with full precision, while `write.table` rounds to 15 significant digits. Files can
 therefore differ in the last digit for numbers with long decimal expansions; DPClust's assignment probabilities
@@ -94,15 +96,23 @@ Differences were confined to a boundary between two neighbouring clusters (about
 cluster 2, whose position in sample B was 0.30 against 0.20) and one very small cluster (29 against 71 mutations),
 as expected between two independent chains.
 
-### Where the remaining time goes (profile of the summary step, 15 Dec 2026)
+### Where the remaining time went (profile of the summary step before change 11, 15 Dec 2026)
 
 Of 801 s: multi-sample density (`Gibbs.subclone.density.est.nd`) 729 s (91%), of which about 528 s are the
 1,000 per-iteration kernel density estimates (`ks::kde`, one after another) and about 190 s the median and
 confidence interval at each grid point (one grid point at a time); C++ assignment 26 s.
 
+### Summary step after change 11 (same sampler output), 15 Dec 2026
+
+| | Summary time | Peak memory |
+|---|---|---|
+| after change 5 (C++ assignment) | 13 min 13 s | 9.8 GB |
+| after change 10 (medians all at once) | 10 min 40 s | 8.2 GB |
+
+All seven output files identical (confidence intervals, cluster info, assignments, optima).
+
 ## Planned
 
-- medians and confidence intervals for all grid points at once (same values as `median` and `quantile`)
 - the per-iteration density estimates in parallel (each computed exactly as now)
 - stored-iteration thinning and memory planning (M. Peterkort)
 - single-sample route: C++ assignment and the option to place excluded mutations back (M. Peterkort), tested on
@@ -113,5 +123,4 @@ confidence interval at each grid point (one grid point at a time); C++ assignmen
 ```r
 remotes::install_github("Wedge-lab/dpclust", ref = "zero-copy-speedup", lib = "<library folder>")
 ```
-Needs a C++ compiler with OpenMP, and the R packages Rcpp, data.table (and matrixStats once the planned density
-change is in). Set `OMP_NUM_THREADS` to the number of CPUs available to the job.
+Needs a C++ compiler with OpenMP, and the R packages Rcpp, data.table and matrixStats. Set `OMP_NUM_THREADS` to the number of CPUs available to the job. 
