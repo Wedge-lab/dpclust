@@ -772,7 +772,7 @@ flatten_3d_to_2d = function(data, col_names) {
 #' @param mutationTypes Vector with mutation types, used for plotting
 #' @param max.considered.clusters Maximum number of clusters to consider
 #' @author sd11
-DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyNumberAdjustment, mutation.copy.number, cellularity, output_folder, no.iters, no.iters.burn.in, subsamplesrun, samplename, conc_param, cluster_conc, mut.assignment.type, most.similar.mut, mutationTypes, max.considered.clusters, stop_after_gibbs = FALSE) {
+DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyNumberAdjustment, mutation.copy.number, cellularity, output_folder, no.iters, no.iters.burn.in, subsamplesrun, samplename, conc_param, cluster_conc, mut.assignment.type, most.similar.mut, mutationTypes, max.considered.clusters, stop_after_gibbs = FALSE, plot_pairwise_density = TRUE) {
     if(!file.exists(output_folder)){
     dir.create(output_folder)
   }
@@ -801,6 +801,9 @@ DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyN
     ########################
     # Plot density and Assign mutations to clusters - nD
     ########################
+    # ML 14_12_26: plot_pairwise_density = FALSE skips the pairwise (sample-against-sample) 2-D densities, their plots,
+    # and the _densityoutput.RData files (each a full copy of GS.data). They are not used by the clustering.
+    if (plot_pairwise_density) {
     print("Estimating density between pairs of samples...")
     for (i in 1:(length(subsamplesrun)-1)) {
       for (j in (i+1):length(subsamplesrun)) {
@@ -815,6 +818,9 @@ DirichletProcessClustering <- function(mutCount, WTCount, totalCopyNumber, copyN
                                              indices=c(i,j))
         save(file=file.path(output_folder, paste(samplename, subsamplesrun[i], subsamplesrun[j], "_densityoutput.RData", sep="")), GS.data, density)
       }
+    }
+    } else {
+      print("Pairwise density plots skipped (plot_pairwise_density = FALSE)")
     }
     
     # Assign mutations to clusters using one of the different assignment methods
