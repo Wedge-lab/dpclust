@@ -39,6 +39,7 @@ Principles:
 | 10 | 0ea67cc | This change log (`SPEEDUP_CHANGES.md`) added: credits, tests and results | ML | – | none (documentation) |
 | 11 | f9de361 | **Medians and lower confidence intervals of the multi-sample density for all grid points at once** (`Gibbs.subclone.density.est.nd`): the order statistics are picked for every grid point with `matrixStats::rowOrderStats`, then combined exactly as `median` and `quantile` (type 7) do, instead of one grid point at a time. Adds `matrixStats` to Imports | ML | summary-only rerun on the same sampler output: all seven output files **identical** | none |
 | 12 | cbadabb | **Per-iteration density estimates in parallel** (`Gibbs.subclone.density.est.nd`): the same `kde()` call for each sampled iteration, run with `parallel::mclapply` on `OMP_NUM_THREADS` cores (1 if not set, as before), in batches of 10 per core, stored in the same order | ML | summary-only rerun on the same sampler output: all seven output files **identical**; complete run identical to the run with changes 1–10 | none |
+| 13 | 0866a3a | **Assignment in the single-sample summary in C++** (`assign_mutations_1d_cpp`) replaces the R loop in `oneDimensionalClustering`. With one sample each mutation gets a single vote per iteration, so no ties arise | M. Peterkort | complete single-sample `RunDP` run (LP2000352, same seed and threads) before and after: all 10 output files **identical** | none |
 
 Later updates to this change log are committed separately and are not numbered.
 
@@ -120,11 +121,25 @@ Of 801 s: multi-sample density (`Gibbs.subclone.density.est.nd`) 729 s (91%), of
 190 s the median and confidence interval at each grid point (one grid point at a time; now all at once, change 11);
 C++ assignment 26 s.
 
+
+### Single-sample run (RunDP), 15 Dec 2026
+
+Sample LP2000352 (preparation from dpclust3p), all mutations clustered (no downsampling), 1,250 iterations,
+250 burn-in, seed 123, 8 threads.
+
+| | Run time | Peak memory |
+|---|---|---|
+| before change 13 (R assignment loop) | 1 min 27 s | 0.65 GB |
+| after change 13 (C++ assignment) | 19 s | 0.61 GB |
+
+All 10 output files identical (cluster info, consensus assignments, mutation likelihoods, removed mutations,
+density, optima, assignment table). The run also exercises the `fread`/`fwrite` changes (7-9) in `RunDP`.
+
 ## Planned
 
 - stored-iteration thinning and memory planning (M. Peterkort), if larger cases need it
-- single-sample route: C++ assignment and the option to place excluded mutations back (M. Peterkort), tested on
-  seven samples against `NF_fix_1`, `zero-copy` and Matthew Peterkort's original version
+- single-sample route: option to place mutations from removed small clusters back (M. Peterkort), and a comparison
+  on seven samples against `NF_fix_1`, `zero-copy` and Matthew Peterkort's original version
 
 ## Installing
 
