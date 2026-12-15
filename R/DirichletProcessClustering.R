@@ -18,7 +18,7 @@
 #' @return A list containing these components
 #' @author sd11
 #' @export
-make_run_params = function(no.iters, no.iters.burn.in, mut.assignment.type, num_muts_sample, is.male, min_muts_cluster=NULL, min_frac_muts_cluster=0.01, species="human", assign_sampled_muts=TRUE, supported_chroms=NULL, keep_temp_files=TRUE, generate_cluster_ordering=FALSE) {
+make_run_params = function(no.iters, no.iters.burn.in, mut.assignment.type, num_muts_sample, is.male, min_muts_cluster=NULL, min_frac_muts_cluster=0.01, species="human", assign_sampled_muts=TRUE, supported_chroms=NULL, keep_temp_files=TRUE, generate_cluster_ordering=FALSE, reassign_pruned_1d=FALSE) {
   if (is.null(supported_chroms)) {
     if (species=="human" | species=="Human") {
       # Set the expected chromosomes based on the sex
@@ -41,7 +41,7 @@ make_run_params = function(no.iters, no.iters.burn.in, mut.assignment.type, num_
   
   return(list(no.iters=no.iters, no.iters.burn.in=no.iters.burn.in, mut.assignment.type=mut.assignment.type, 
               supported_chroms=supported_chroms, num_muts_sample=num_muts_sample, assign_sampled_muts=assign_sampled_muts, keep_temp_files=keep_temp_files,
-              generate_cluster_ordering=generate_cluster_ordering, species=species, min_muts_cluster=min_muts_cluster, min_frac_muts_cluster=min_frac_muts_cluster))
+              generate_cluster_ordering=generate_cluster_ordering, species=species, min_muts_cluster=min_muts_cluster, min_frac_muts_cluster=min_frac_muts_cluster, reassign_pruned_1d=reassign_pruned_1d))
 }
 #' Helper function to package sample parameters
 #' @param datafiles Vector of data files to be read in
@@ -385,7 +385,8 @@ RunDP <- function(analysis_type, run_params, sample_params, advanced_params, out
                              write_tree=write_tree,
                              generate_cluster_ordering=generate_cluster_ordering,
                              min_muts_cluster=min_muts_cluster,
-                             min_frac_muts_cluster=min_frac_muts_cluster)
+                             min_frac_muts_cluster=min_frac_muts_cluster,
+                             reassign_pruned_1d=isTRUE(run_params$reassign_pruned_1d))
   }
   
   ####################################################################################################################
@@ -450,7 +451,7 @@ RunDP <- function(analysis_type, run_params, sample_params, advanced_params, out
 #' @param generate_cluster_ordering Boolean specifying whether a possible cluster ordering should be determined (Default: FALSE)
 #' @param no.samples.cluster.order Number of mutations to sample (with replacement) to classify pairs of clusters into parent-offspring or siblings (Default: 1000)
 #' @author sd11
-writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfiles.prefix, outdir, samplename, subsamplenames, GS.data, density, polygon.data, no.iters, no.iters.burn.in, min_muts_cluster, min_frac_muts_cluster, assign_sampled_muts=T, write_tree=F, generate_cluster_ordering=F, no.samples.cluster.order=1000) {
+writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfiles.prefix, outdir, samplename, subsamplenames, GS.data, density, polygon.data, no.iters, no.iters.burn.in, min_muts_cluster, min_frac_muts_cluster, assign_sampled_muts=T, write_tree=F, generate_cluster_ordering=F, no.samples.cluster.order=1000, reassign_pruned_1d=FALSE) {
   num_samples = ncol(dataset$mutCount)
   
   if(num_samples > 1 & generate_cluster_ordering == TRUE){
@@ -519,6 +520,14 @@ writeStandardFinalOutput = function(clustering, dataset, most.similar.mut, outfi
     }
   }
     
+  ########################################################################
+  # ML 15_12_26: optionally place mutations from removed small clusters back into the remaining clusters
+  # (single sample only; based on M. Peterkort's reassign_1d_na_mutations). Off by default.
+  ########################################################################
+  if (reassign_pruned_1d & num_samples == 1 & any(is.na(clustering$best.node.assignments))) {
+    clustering = reassign_pruned_mutations_1d(clustering, dataset, GS.data, density, no.iters, no.iters.burn.in, outfiles.prefix)
+  }
+
   if (generate_cluster_ordering) {
     ########################################################################
     # Before doing anything else, calculate confidence intervals on the cluster locations using only the mutations used during clustering

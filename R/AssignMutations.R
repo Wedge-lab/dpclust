@@ -962,3 +962,48 @@ calc_cluster_order_probs = function(GS.data, density, mut_assignments, clusterid
     return(list(classification=dummy_matrix, probs_gt=dummy_matrix, probs_lt=dummy_matrix, probs_eq=dummy_matrix))
   }
 }
+
+#' Place mutations whose cluster was removed as too small (single sample) into the remaining clusters.
+#' ML 15_12_26, based on reassign_1d_na_mutations by M. Peterkort (speed-up version of DPClust). Only mutations
+#' without a cluster are changed; the clusters, assignments and probabilities of all other mutations are kept.
+#' For each sampled iteration, get_mutation_preferences gives the remaining cluster each mutation falls nearest to;
+#' a mutation's probability for a cluster is the share of iterations it was matched to that cluster (equal shares
+#' if never matched), and it is placed in the cluster with the highest share (ties: the first).
+#' The mutations placed back are listed in <prefix>_reassignedPrunedMutations.txt.
+reassign_pruned_mutations_1d = function(clustering, dataset, GS.data, density, no.iters, no.iters.burn.in, outfiles.prefix) {
+  na_mask = is.na(clustering$best.node.assignments)
+  clusterids = as.integer(clustering$cluster.locations[,1])
+  cluster_ccfs = as.numeric(clustering$cluster.locations[,2])
+  no.clusters = length(clusterids)
+  no.muts = length(clustering$best.node.assignments)
+  if (!any(na_mask) | no.clusters == 0) return(clustering)
+  print(paste("Placing", sum(na_mask), "mutation(s) from removed small clusters into the", no.clusters, "remaining cluster(s)"))
+
+  if (no.clusters == 1) {
+    probs = matrix(1, nrow=no.muts, ncol=1)
+  } else {
+    assign_ccfs = get_mutation_preferences(GS.data=GS.data, density=density, mut_assignments=clustering$best.node.assignments,
+                                           clusterids=clusterids, cluster_ccfs=cluster_ccfs, no.muts=no.muts, no.timepoints=1,
+                                           no.iters=no.iters, no.iters.burn.in=no.iters.burn.in)[,,1,drop=T]
+    tol = sqrt(.Machine$double.eps)
+    probs = matrix(vapply(seq_along(cluster_ccfs), function(i) colMeans(abs(assign_ccfs - cluster_ccfs[i]) < tol), numeric(no.muts)), nrow=no.muts)
+    zero_rows = rowSums(probs) == 0
+    if (any(zero_rows)) probs[zero_rows,] = 1/no.clusters
+  }
+  probs = probs / rowSums(probs)
+  best = max.col(probs, ties.method="first")
+
+  # fill in only the mutations without a cluster
+  clustering$best.node.assignments[na_mask] = clusterids[best[na_mask]]
+  clustering$best.assignment.likelihoods[na_mask] = probs[cbind(which(na_mask), best[na_mask])]
+  if (!is.null(clustering$all.assignment.likelihoods)) {
+    clustering$all.assignment.likelihoods[na_mask,] = probs[na_mask,,drop=F]
+  }
+  counts = table(factor(clustering$best.node.assignments, levels=clusterids))
+  clustering$cluster.locations[,ncol(clustering$cluster.locations)] = as.integer(counts)
+
+  placed = data.frame(chr=dataset$chromosome[na_mask,1], pos=dataset$position[na_mask,1],
+                      cluster=clustering$best.node.assignments[na_mask], likelihood=clustering$best.assignment.likelihoods[na_mask])
+  write.table(placed, paste(outfiles.prefix, "_reassignedPrunedMutations.txt", sep=""), quote=F, row.names=F, sep="\t")
+  return(clustering)
+}
