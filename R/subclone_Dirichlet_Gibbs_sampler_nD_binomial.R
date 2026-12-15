@@ -1,7 +1,7 @@
 #
 # DPClust core algorithm
 #
-# ML 14_12_26: the Gibbs sampler runs in C++ (src/dpclust_rcpp.cpp: the optimised sampler from the speed-up
+# ML 14_12_26: the Gibbs sampler runs in C++ (src/dpclust_rcpp.cpp: Matthew Peterkort's optimised sampler from the speed-up
 # version of DPClust, with the DCW zero-copy handling). This function keeps David's name, arguments and output
 # (S.i, V.h, pi.h, alpha, y1, N1) and passes the work to subclone_dirichlet_gibbs_cpp.
 # Not returned: mutBurdens (the last iteration's expected allele fractions), which nothing downstream uses.

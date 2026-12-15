@@ -1,3 +1,8 @@
+// DPClust C++ routines: Gibbs sampler, mutation assignment and helpers.
+// Written by Matthew Peterkort for the speed-up version of DPClust.
+// Changes in this branch (ML, Dec 2026): DCW zero-copy handling in the sampler (after D. Wedge's patches);
+// ties in the mutation assignment split equally between optima, as in the original R code.
+
 #include <Rcpp.h>
 #include <algorithm>
 #include <vector>

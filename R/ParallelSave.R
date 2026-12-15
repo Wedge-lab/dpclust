@@ -1,4 +1,4 @@
-# ML 14_12_26: faster saving of large objects (from the speed-up version of DPClust).
+# ML 14_12_26: faster saving of large objects (from Matthew Peterkort's speed-up version of DPClust).
 # R writes the object uncompressed into a pipe and pigz (or bgzip) compresses it on several cores.
 # The file is an ordinary gzip-compressed .RData file and loads with load() as before.
 # If neither tool is found, it falls back to R's normal (single-core) compressed save.
