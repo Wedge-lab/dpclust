@@ -364,19 +364,32 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
     #}
   }
   
-  for(i in 1:length(sampledIters)){
-    print(sampledIters[i])
+  # ML 15_12_26: the per-iteration density estimates are independent of each other, so they are computed in parallel
+  # (forked processes, n.cores at a time, in batches to limit memory), each with exactly the same kde() call as before,
+  # and stored in post.ints in the same order. Cores: OMP_NUM_THREADS if set, otherwise 1 (one by one, as before).
+  n.cores = suppressWarnings(as.integer(Sys.getenv("OMP_NUM_THREADS", "1")))
+  if (is.na(n.cores) || n.cores < 1) n.cores = 1
+  one.kde = function(i) {
     if(num.timepoints>=4){
       #use weights
-      d=kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,eval.points = evaluation.points,w=C*wts[sampledIters[i],])                   
+      kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,eval.points = evaluation.points,w=C*wts[sampledIters[i],])
     }else{
       #use weights
-      d=kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,gridsize=gridsize,xmin=range[,1],xmax=range[,2],w=C*wts[sampledIters[i],])
+      kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,gridsize=gridsize,xmin=range[,1],xmax=range[,2],w=C*wts[sampledIters[i],])
     }
-    if(i==1){       
-      eval.points = d$eval.points
+  }
+  print(paste("Estimating", length(sampledIters), "densities on", n.cores, "core(s)"))
+  batch.size = n.cores * 10
+  for (b in seq(1, length(sampledIters), by=batch.size)) {
+    batch = b:min(b + batch.size - 1, length(sampledIters))
+    res = parallel::mclapply(batch, function(i) { d = one.kde(i); list(estimate=d$estimate, eval.points=if (i==1) d$eval.points else NULL) }, mc.cores=n.cores)
+    for (k in seq_along(batch)) {
+      i = batch[k]
+      if (inherits(res[[k]], "try-error") || is.null(res[[k]]$estimate)) stop(paste("Density estimation failed for sampled iteration", sampledIters[i], ":", as.character(res[[k]])))
+      if (i==1) { eval.points = res[[k]]$eval.points }
+      post.ints[((i-1)*no.eval.points+1):(i*no.eval.points)] = res[[k]]$estimate
     }
-    post.ints[((i-1)*no.eval.points+1):(i*no.eval.points)]=d$estimate
+    print(paste(max(batch), "of", length(sampledIters)))
   }
   #save(post.ints,file="DEBUG_post.ints.RData")
   
