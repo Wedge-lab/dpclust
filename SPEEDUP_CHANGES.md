@@ -41,8 +41,10 @@ Principles:
 | 12 | cbadabb | **Per-iteration density estimates in parallel** (`Gibbs.subclone.density.est.nd`): the same `kde()` call for each sampled iteration, run with `parallel::mclapply` on `OMP_NUM_THREADS` cores (1 if not set, as before), in batches of 10 per core, stored in the same order | ML | summary-only rerun on the same sampler output: all seven output files **identical**; complete run identical to the run with changes 1–10 | none |
 | 13 | 0866a3a | **Assignment in the single-sample summary in C++** (`assign_mutations_1d_cpp`) replaces the R loop in `oneDimensionalClustering`. With one sample each mutation gets a single vote per iteration, so no ties arise | M. Peterkort | complete single-sample `RunDP` run (LP2000352, same seed and threads) before and after: all 10 output files **identical** | none |
 | 14 | 5e36762 | **Optional `reassign_pruned_1d`** (default FALSE; `make_run_params`, passed by `RunDP` to `writeStandardFinalOutput`): for single samples, mutations whose cluster was removed as too small (`min_muts_cluster` / `min_frac_muts_cluster`) are placed in the remaining cluster they were nearest to in most sampled iterations (`get_mutation_preferences`). Only those mutations change; cluster numbers are kept; the placed mutations are listed in `<prefix>_reassignedPrunedMutations.txt` | M. Peterkort's `reassign_1d_na_mutations`, changed (ML) to fill in only the unassigned mutations (his replaced every mutation's probabilities) and to record them | single sample LP2000352: off, all 10 output files **identical** to before; on, the 2 mutations from two removed one-mutation clusters (CCF 1.74, 1.77) placed in the clonal cluster (likelihood 1), its size 20,777 → 20,779, no other line changed | none unless switched on |
+| 15 | 9d61a56 | **Grid chunking for four or more samples** (`Gibbs.subclone.density.est.nd`): runs the same `kde()` call in parallel for each sampled iteration, one chunk of grid points at a time. Keeps each point's median and lower confidence limit without holding the full grid × iterations array in memory. `DPCLUST_GRID_CHUNK` defaults to 100,000 grid points; `OMP_NUM_THREADS` defaults to 1. The existing path is kept for fewer than four samples. | ML | P2, four samples: all 68,235 mutations and 15 clusters matched; adjusted Rand index 1. The pre-chunking five-sample run did not complete. | No differences in assignments or reported cluster positions in the four-sample test |
+| 16 | b97c445 | **Optimum positions in the multi-sample summary** (`multiDimensionalClustering`, `R/AssignMutations.R`). Upstream bug (official master, lines 457–458): grid cell *p* (counting from 1) is at `range + (p − 1) × step`, but the optima were written as `range + p × step`, **one grid step too high in every sample**; the boundaries between clusters were placed from these positions, so boundary mutations were pushed towards lower-CCF clusters. Also `each = no.subsamples` corrected to `each =` number of optima (only correct before when all samples share the same grid range and step). Fix: `* (localMins - 1)`, `each = nrow(localMins)`, and `+ 1` in `peak.indices` and `step.indices` so the density is read from the same grid cells | ML | found with `check_local_optima.R` (pipeline `tools/`) on P8: all 14 optima 0.1 too high; summary-only rerun on the same P8 sampler output before and after (see Results) | **changes results**: P8, 48 of 80,818 mutations changed cluster, 47 of them to a higher cluster; clusters and their positions unchanged |
+
 Later updates to this change log are committed separately and are not numbered.
-| 15 | 9d61a56 | **Grid chunking for four or more samples** (`Gibbs.subclone.density.est.nd`): runs the same `kde()` call in parallel for each sampled iteration, one chunk of grid points at a time. Keeps each point’s median and lower confidence limit without holding the full grid × iterations array in memory. `DPCLUST_GRID_CHUNK` defaults to 100,000 grid points; `OMP_NUM_THREADS` defaults to 1. The existing path is kept for fewer than four samples. | ML | P2, four samples: all 68,235 mutations and 15 clusters matched; adjusted Rand index 1. The pre-chunking five-sample run did not complete. | No differences in assignments or reported cluster positions in the four-sample test |
 
 Note on `fwrite`: it writes numbers with full precision, while `write.table` rounds to 15 significant digits. Files can
 therefore differ in the last digit for numbers with long decimal expansions; DPClust's assignment probabilities
@@ -53,7 +55,9 @@ therefore differ in the last digit for numbers with long decimal expansions; DPC
 - reformatting and renaming throughout the package, his logging functions and command-line runner
 - `data.table` rewrites of the CNA functions (`assign_cnas_to_clusters`, `get_cnas_cluster_probs`): logic changes, no test data
 - `fread` in `read_gsdata_object` (passes `row.names`, which `fread` does not accept)
-- random tie-breaking of the most likely cluster (`max.col`); David's `which.max` kept
+- his random tie-breaking in the choice of most likely cluster during assignment (`max.col` in his assignment code);
+  David's assignment kept. Note: the final step of `multiDimensionalClustering` and `oneDimensionalClustering`
+  (upstream, unchanged here) still uses `max.col` with its default random tie-breaking after the clusters are sorted
 - mutation-conflict penalties in the sampler (no conflict information used)
 - the tie handling in `assign_mutations_nd_cpp` (see change 5)
 
@@ -122,7 +126,6 @@ Of 801 s: multi-sample density (`Gibbs.subclone.density.est.nd`) 729 s (91%), of
 190 s the median and confidence interval at each grid point (one grid point at a time; now all at once, change 11);
 C++ assignment 26 s.
 
-
 ### Single-sample run (RunDP), 15 Dec 2026
 
 Sample LP2000352 (preparation from dpclust3p), all mutations clustered (no downsampling), 1,250 iterations,
@@ -138,15 +141,39 @@ density, optima, assignment table). The run also exercises the `fread`/`fwrite` 
 
 ### Four-sample P2 run: before and after grid chunking (change 15)
 
-Both runs included the same 68,235 mutations and produced 15 clusters. All 15 clusters matched one-to-one, with all 68,235 mutations (100%) in mutually matched clusters. The adjusted Rand index was 1, and the maximum reported cluster position difference was 0 across the four samples.
-The five-sample run did not complete before chunking, so there is no five-sample baseline for a before-and-after comparison.
+Both runs included the same 68,235 mutations and produced 15 clusters. All 15 clusters matched one-to-one, with all
+68,235 mutations (100%) in mutually matched clusters. The adjusted Rand index was 1, and the maximum reported cluster
+position difference was 0 across the four samples. The five-sample run did not complete before chunking, so there is
+no five-sample baseline for a before-and-after comparison.
 
+### Optimum positions fix (change 16): P8, 18 Dec 2026
+
+P8 (5 samples, LP6008051-DNA_B03 to F03), 80,818 mutations (mutations lost in some samples kept), original loss
+rule, WGD-aware, seed 456, smoothing 0.03, 8 threads.
+
+**Check before the fix** (`check_local_optima.R` on the baseline run): every sample has the same grid (−0.2 to 1.5,
+step 0.1), so the `each =` construction had no effect on P8; for all 14 optima the density peak is at the written
+cell, i.e. every written optimum was 0.1 too high in every sample.
+
+**Summary-only rerun on the same sampler output**, before and after the fix:
+
+| Check | Result |
+|---|---|
+| Optima | all 0.1 lower in every sample, at the density peaks |
+| Clusters | 14 in both; positions unchanged (from the sampler) |
+| Mutations that changed cluster | 48 of 80,818 (0.06%); 3 mutations had exact ties |
+| Direction | 47 to a higher cluster, 1 to a lower |
+| Main moves | 37 from cluster 10 (D03 only, ~0.94) to cluster 1 (clonal); 8 from cluster 14 (C03 only, ~0.33) to cluster 1 |
+| Moved mutations | 42 of 48 present in all samples; most were ~50/50 between the two clusters before (e.g. cluster 10 → 1: ~0.5 before, 0.92–1.00 after) |
+
+The effect is small on P8 because its clusters are far apart (near 0 or ~0.95 in each sample); it is expected to be
+larger where subclonal clusters are close together, and smaller with fewer samples (grid step 0.05 with 4 samples).
 
 ## Planned
 
 - stored-iteration thinning and memory planning (M. Peterkort), if larger cases need it
-- single-sample route: option to place mutations from removed small clusters back (M. Peterkort), and a comparison
-  on seven samples against `NF_fix_1`, `zero-copy` and Matthew Peterkort's original version
+- comparison on seven samples against `NF_fix_1`, `zero-copy` and Matthew Peterkort's original version
+- change 16 on P2 (subclonal clusters closer together)
 
 ## Installing
 
