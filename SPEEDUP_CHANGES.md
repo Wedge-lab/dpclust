@@ -42,6 +42,7 @@ Principles:
 | 13 | 0866a3a | **Assignment in the single-sample summary in C++** (`assign_mutations_1d_cpp`) replaces the R loop in `oneDimensionalClustering`. With one sample each mutation gets a single vote per iteration, so no ties arise | M. Peterkort | complete single-sample `RunDP` run (LP2000352, same seed and threads) before and after: all 10 output files **identical** | none |
 | 14 | 5e36762 | **Optional `reassign_pruned_1d`** (default FALSE; `make_run_params`, passed by `RunDP` to `writeStandardFinalOutput`): for single samples, mutations whose cluster was removed as too small (`min_muts_cluster` / `min_frac_muts_cluster`) are placed in the remaining cluster they were nearest to in most sampled iterations (`get_mutation_preferences`). Only those mutations change; cluster numbers are kept; the placed mutations are listed in `<prefix>_reassignedPrunedMutations.txt` | M. Peterkort's `reassign_1d_na_mutations`, changed (ML) to fill in only the unassigned mutations (his replaced every mutation's probabilities) and to record them | single sample LP2000352: off, all 10 output files **identical** to before; on, the 2 mutations from two removed one-mutation clusters (CCF 1.74, 1.77) placed in the clonal cluster (likelihood 1), its size 20,777 → 20,779, no other line changed | none unless switched on |
 Later updates to this change log are committed separately and are not numbered.
+| 15 | 9d61a56 | **Grid chunking for four or more samples** (`Gibbs.subclone.density.est.nd`): runs the same `kde()` call in parallel for each sampled iteration, one chunk of grid points at a time. Keeps each point’s median and lower confidence limit without holding the full grid × iterations array in memory. `DPCLUST_GRID_CHUNK` defaults to 100,000 grid points; `OMP_NUM_THREADS` defaults to 1. The existing path is kept for fewer than four samples. | ML | P2, four samples: all 68,235 mutations and 15 clusters matched; adjusted Rand index 1. The pre-chunking five-sample run did not complete. | No differences in assignments or reported cluster positions in the four-sample test |
 
 Note on `fwrite`: it writes numbers with full precision, while `write.table` rounds to 15 significant digits. Files can
 therefore differ in the last digit for numbers with long decimal expansions; DPClust's assignment probabilities
@@ -134,6 +135,12 @@ Sample LP2000352 (preparation from dpclust3p), all mutations clustered (no downs
 
 All 10 output files identical (cluster info, consensus assignments, mutation likelihoods, removed mutations,
 density, optima, assignment table). The run also exercises the `fread`/`fwrite` changes (7-9) in `RunDP`.
+
+### Four-sample P2 run: before and after grid chunking (change 15)
+
+Both runs included the same 68,235 mutations and produced 15 clusters. All 15 clusters matched one-to-one, with all 68,235 mutations (100%) in mutually matched clusters. The adjusted Rand index was 1, and the maximum reported cluster position difference was 0 across the four samples.
+The five-sample run did not complete before chunking, so there is no five-sample baseline for a before-and-after comparison.
+
 
 ## Planned
 
