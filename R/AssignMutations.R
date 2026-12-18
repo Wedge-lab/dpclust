@@ -450,8 +450,24 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
   }
   
   localMins = localMins + hypercube.size
-  localOptima = array(rep(range[,1],each=no.subsamples),dim(localMins))
-  localOptima = localOptima + array(rep((range[,2] - range[,1])/(gridsize-1),each=no.subsamples),dim(localMins)) * localMins
+  # ORIGINAL (official DPClust master, R/AssignMutations.R lines 457-458):
+  #localOptima = array(rep(range[,1],each=no.subsamples),dim(localMins))
+  #localOptima = localOptima + array(rep((range[,2] - range[,1])/(gridsize-1),each=no.subsamples),dim(localMins)) * localMins
+  # ML 18_12_26: two fixes to the optimum positions.
+  # 1. Offset: grid cell p (counting from 1) is at range + (p - 1) * step, but the original wrote range + p * step,
+  #    one grid step too high in every sample (confirmed with tools/check_local_optima.R on P8: all 14 optima
+  #    0.1 too high). The boundaries between clusters were placed from these positions, which judged every
+  #    cluster position as one step lower in every sample, pushing boundary mutations towards lower-CCF clusters.
+  # 2. each = number of optima (nrow(localMins)), not number of samples, so each column gets its own sample's
+  #    range and step. The original was only correct when all samples had the same range and step.
+
+  #localOptima = array(rep(range[,1],each=no.subsamples),dim(localMins))
+  #localOptima = localOptima + array(rep((range[,2] - range[,1])/(gridsize-1),each=no.subsamples),dim(localMins)) * localMins
+  # ML: grid cell p (counting from 1) is at range + (p - 1) * step; each sample's own range and step
+  # (each = number of optima). Was: rep(range[,1], each = no.subsamples) and ... * localMins (one step too high).
+  localOptima = array(rep(range[,1],each=nrow(localMins)),dim(localMins))
+  localOptima = localOptima + array(rep((range[,2] - range[,1])/(gridsize-1),each=nrow(localMins)),dim(localMins)) * (localMins - 1)
+  
   write.table(cbind(localOptima,above95confidence),paste(new_output_folder,"/",samplename,"_localMultidimensionalOptima_",density.smooth,".txt",sep=""),quote=F,sep="\t",row.names=F,col.names = c(paste(samplename,subsamples,sep=""),"above95percentConfidence"))
   write.table(localOptima[above95confidence,,drop=F],paste(new_output_folder,"/",samplename,"_localHighConfidenceMultidimensionalOptima_",density.smooth,".txt",sep=""),quote=F,sep="\t",row.names=F,col.names = paste(samplename,subsamples,sep=""))
   
@@ -459,8 +475,9 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
   
   if(no.optima>1){        
     stepsize = (range[,2]-range[,1])/(gridsize-1)
-    peak.indices = round((localOptima - rep(range[,1],each = nrow(localOptima))) / rep(stepsize,each = nrow(localOptima)))
-    
+    # ML 18_12_26: + 1 because localOptima is now range + (p - 1) * step (see above); same grid cells as before
+    #peak.indices = round((localOptima - rep(range[,1],each = nrow(localOptima))) / rep(stepsize,each = nrow(localOptima)))
+    peak.indices = round((localOptima - rep(range[,1],each = nrow(localOptima))) / rep(stepsize,each = nrow(localOptima))) + 1
     #peak.heights are not currently used, but they could be used to construct a mixture model
     #and then estimate posterior probs of belonging to each cluster
     peak.heights = median.density[peak.indices]
@@ -490,7 +507,11 @@ multiDimensionalClustering = function(mutation.copy.number, copyNumberAdjustment
         
         step.coords = array(NA,c(no.steps,no.subsamples))
         step.coords = t(sapply(1:no.steps,function(o,x){o[i,] + x * (o[j,] - o[i,]) / (no.steps + 1)},o=localOptima))
-        step.indices = round((step.coords - rep(range[,1],each = nrow(step.coords))) / rep(stepsize,each = nrow(step.coords)))
+        #step.indices = round((step.coords - rep(range[,1],each = nrow(step.coords))) / rep(stepsize,each = nrow(step.coords)))
+        # ML 18_12_26: + 1 because the optima (and so the points on the line between them) are now at
+        # range + (p - 1) * step; the density along the line is read from the same grid cells as before
+
+        step.indices = round((step.coords - rep(range[,1],each = nrow(step.coords))) / rep(stepsize,each = nrow(step.coords))) + 1
         densities.on.line = median.density[step.indices]
         min.indices = which(densities.on.line == min(densities.on.line))
         #what distance along the line between a pair of optima do we have to go to reach the minimum density
