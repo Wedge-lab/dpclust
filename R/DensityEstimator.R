@@ -338,10 +338,10 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
   #don't use the intitial state
   sampledIters = sampledIters[sampledIters!=1]            
   if(length(sampledIters) > 1000){
-    post.ints <- array(NA, c(gridsize, 1000))
+    if (num.timepoints < 4) post.ints <- array(NA, c(gridsize, 1000))   # ML 15_12_26: 4+ samples are done in grid chunks below
     sampledIters=floor(post.burn.in.start + (1:1000) * (post.burn.in.stop - post.burn.in.start)/1000)                       
   }else{
-    post.ints <- array(NA, c(gridsize, length(sampledIters)))
+    if (num.timepoints < 4) post.ints <- array(NA, c(gridsize, length(sampledIters)))   # ML 15_12_26: 4+ samples are done in grid chunks below
   }
   
   no.clusters=ncol(V.h.cols)
@@ -364,6 +364,58 @@ Gibbs.subclone.density.est.nd <- function(burden, GS.data, density.smooth = 0.1,
     #}
   }
   
+  # ML 15_12_26: four or more samples: work through the grid in chunks of grid points. For each chunk, the densities
+  # of all sampled iterations are computed at those points (the same kde() call, in parallel), then their medians and
+  # lower CIs (as for 3 samples, below), and only those are kept. Each grid point's value and median are computed
+  # exactly as before, so the results are identical, but the full grid x iterations array is never held in memory.
+  # Chunk size: DPCLUST_GRID_CHUNK grid points (default 100000). Cores: OMP_NUM_THREADS if set, otherwise 1.
+  if (num.timepoints >= 4) {
+    n.cores = suppressWarnings(as.integer(Sys.getenv("OMP_NUM_THREADS", "1")))
+    if (is.na(n.cores) || n.cores < 1) n.cores = 1
+    chunk.size = suppressWarnings(as.integer(Sys.getenv("DPCLUST_GRID_CHUNK", "100000")))
+    if (is.na(chunk.size) || chunk.size < 1) chunk.size = 100000
+    no.samples = length(sampledIters)
+    half = (no.samples + 1L) %/% 2L
+    index = 1 + max(no.samples - 1, 0) * 0.05
+    lo = floor(index); hi = ceiling(index)
+    med.all = numeric(no.eval.points); q.all = numeric(no.eval.points)
+    starts = seq(1, no.eval.points, by=chunk.size)
+    print(paste("Estimating densities for", no.eval.points, "grid points in", length(starts), "chunk(s), on", n.cores, "core(s)"))
+    for (st in starts) {
+      rows = st:min(st + chunk.size - 1, no.eval.points)
+      ep = evaluation.points[rows,,drop=F]
+      res = parallel::mclapply(seq_along(sampledIters), function(i) {
+        #use weights
+        kde(pi.h.cols[sampledIters[i]-1,,],H=diag(num.timepoints)*density.smooth,eval.points = ep,w=C*wts[sampledIters[i],])$estimate
+      }, mc.cores=n.cores)
+      bad = vapply(res, function(r) inherits(r, "try-error") || !is.numeric(r) || length(r) != length(rows), logical(1))
+      if (any(bad)) stop(paste("Density estimation failed for grid points", st, "to", max(rows), ":", as.character(res[[which(bad)[1]]])))
+      m = matrix(unlist(res, use.names=FALSE), nrow=length(rows), ncol=no.samples)
+      rm(res)
+      if (no.samples %% 2L == 1L) {
+        med = matrixStats::rowOrderStats(m, which=half)
+      } else {
+        med.lo = matrixStats::rowOrderStats(m, which=half)
+        med.hi = matrixStats::rowOrderStats(m, which=half+1L)
+        med = vapply(seq_along(med.lo), function(k) mean(c(med.lo[k], med.hi[k])), numeric(1))
+      }
+      q = matrixStats::rowOrderStats(m, which=lo)
+      if (hi > lo) {
+        q.hi = matrixStats::rowOrderStats(m, which=hi)
+        k = which(q.hi != q)
+        h = index - lo
+        q[k] = (1 - h) * q[k] + h * q.hi[k]
+      }
+      med.all[rows] = med; q.all[rows] = q
+      rm(m)
+      print(paste(max(rows), "of", no.eval.points, "grid points"))
+    }
+    median.density = array(med.all, gridsize)
+    lower.CI = array(q.all, gridsize)
+    print("finished calculating median and 95% CI")
+    return(list(range=range,gridsize=gridsize,median.density=median.density, lower.CI=lower.CI))
+  }
+
   # ML 15_12_26: the per-iteration density estimates are independent of each other, so they are computed in parallel
   # (forked processes, n.cores at a time, in batches to limit memory), each with exactly the same kde() call as before,
   # and stored in post.ints in the same order. Cores: OMP_NUM_THREADS if set, otherwise 1 (one by one, as before).
